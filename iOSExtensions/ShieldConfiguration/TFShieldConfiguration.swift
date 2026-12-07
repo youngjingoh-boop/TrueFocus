@@ -39,8 +39,12 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         shieldLog.info("app shield for \(application.localizedDisplayName ?? "?", privacy: .public)")
         let token = application.token
         let config = GuardStore.load()
-        let offersPass = token.map { config.offersPass($0) } ?? false
-        return make(appName: application.localizedDisplayName, offersReplyPass: offersPass, config: config)
+        // An app whose messages open in Safari gets no pass: a pass opens all of it, Reels included.
+        let webMessages = Blocklist.messagesOnWeb(bundleID: application.bundleIdentifier,
+                                                  settings: SharedStore.shared.settings)
+        let offersPass = webMessages == nil && (token.map { config.offersPass($0) } ?? false)
+        return make(appName: application.localizedDisplayName, offersReplyPass: offersPass,
+                    webMessages: webMessages, config: config)
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
@@ -66,7 +70,8 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         return .generic
     }
 
-    private func make(appName: String?, offersReplyPass: Bool, config: GuardConfig) -> ShieldConfiguration {
+    private func make(appName: String?, offersReplyPass: Bool, webMessages: String? = nil,
+                      config: GuardConfig) -> ShieldConfiguration {
         let store = SharedStore.shared
         let snapshot = store.snapshot
         let settings = store.settings
@@ -87,7 +92,11 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
             line = copy.shield(during: snapshot.mode, task: snapshot.headline, minutesIn: nil)
         }
         let title = line.title
-        let subtitle = line.body
+        var subtitle = line.body
+        if let webMessages {
+            let message = "Messages: open \(webMessages) in Safari. It goes straight to your DMs, without Reels or the feed."
+            subtitle = subtitle.isEmpty ? message : subtitle + "\n\n" + message
+        }
 
         var secondary: ShieldConfiguration.Label?
         if offersReplyPass {

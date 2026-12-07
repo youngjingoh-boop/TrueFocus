@@ -186,6 +186,16 @@ public enum Blocklist {
         return Set(custom).union(macFeedApps.keys.filter { !allowed.contains($0) })
     }
 
+    /// iPhone: the site where a shielded app's messages open instead of a Message pass, or nil
+    /// to keep the pass. iOS can't see inside an app, so a pass into Instagram opens Reels and
+    /// the feed with your DMs. With Instagram messages-only, its shield points to instagram.com
+    /// in Safari, where the extension opens your DMs and walls the rest. Use for work is a Mac
+    /// and browser rule; it doesn't open the iPhone app.
+    public static func messagesOnWeb(bundleID: String?, settings: TFSettings) -> String? {
+        guard settings.instagramMessagesOnly, bundleID == "com.burbn.instagram" else { return nil }
+        return "instagram.com"
+    }
+
     /// Feed apps and sites you've opened up for work: bundle IDs and platform names. The drift
     /// guard treats these like any other app or site instead of as drift on sight.
     public static func workAccess(_ settings: TFSettings) -> Set<String> {
