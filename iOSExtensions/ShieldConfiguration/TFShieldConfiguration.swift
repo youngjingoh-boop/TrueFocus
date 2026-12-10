@@ -36,21 +36,18 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
     // MARK: ShieldConfigurationDataSource
 
     override func configuration(shielding application: Application) -> ShieldConfiguration {
-        shieldLog.info("app shield for \(application.localizedDisplayName ?? "?", privacy: .public)")
-        let token = application.token
+        shieldLog.info("app shield for \(application.localizedDisplayName ?? "?", privacy: .public) (\(application.bundleIdentifier ?? "no bundle id", privacy: .public))")
         let config = GuardStore.load()
-        // An app whose messages open in Safari gets no pass: a pass opens all of it, Reels included.
-        let webMessages = Blocklist.messagesOnWeb(bundleID: application.bundleIdentifier,
-                                                  settings: SharedStore.shared.settings)
-        let offersPass = webMessages == nil && (token.map { config.offersPass($0) } ?? false)
+        let offersPass = application.token.map { config.offersPass($0) } ?? false
         return make(appName: application.localizedDisplayName, offersReplyPass: offersPass,
-                    webMessages: webMessages, config: config)
+                    webMessages: webMessages(for: application), config: config)
     }
 
     override func configuration(shielding application: Application, in category: ActivityCategory) -> ShieldConfiguration {
         shieldLog.info("category shield for \(application.localizedDisplayName ?? "?", privacy: .public) in \(category.localizedDisplayName ?? "?", privacy: .public)")
         // Reply apps are never shielded through a category, so no pass here.
-        return make(appName: application.localizedDisplayName, offersReplyPass: false, config: GuardStore.load())
+        return make(appName: application.localizedDisplayName, offersReplyPass: false,
+                    webMessages: webMessages(for: application), config: GuardStore.load())
     }
 
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
@@ -62,6 +59,13 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
     }
 
     // MARK: Building
+
+    /// The site where this app's messages open instead of a pass, e.g. instagram.com.
+    private func webMessages(for application: Application) -> String? {
+        Blocklist.messagesOnWeb(bundleID: application.bundleIdentifier,
+                                appName: application.localizedDisplayName,
+                                settings: SharedStore.shared.settings)
+    }
 
     private func kind(snapshot: LiveSnapshot, config: GuardConfig) -> Kind {
         if config.focusShieldActive && snapshot.shouldShield { return .focus }
@@ -78,8 +82,15 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         let copy = Copy(settings: settings)
         let now = Date()
 
+        let shieldKind = kind(snapshot: snapshot, config: config)
+        // Safari keeps Instagram to your DMs only on a task, so the Safari line and the missing
+        // pass are for focus. A spent budget keeps the app's usual shield.
+        let webSite = shieldKind == .focus ? webMessages : nil
+        // An app whose messages open in Safari gets no pass: a pass opens all of it, Reels included.
+        let showsPass = offersReplyPass && webSite == nil
+
         let line: Copy.Line
-        switch kind(snapshot: snapshot, config: config) {
+        switch shieldKind {
         case .focus:
             let minutes = Int(snapshot.taskElapsed(now: now) / 60)
             line = copy.shield(during: snapshot.mode, task: snapshot.taskTitle ?? snapshot.headline,
@@ -93,13 +104,13 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         }
         let title = line.title
         var subtitle = line.body
-        if let webMessages {
-            let message = "Messages: open \(webMessages) in Safari. It goes straight to your DMs, without Reels or the feed."
+        if let webSite {
+            let message = "Messages: open \(webSite) in Safari. It goes straight to your DMs, without Reels or the feed."
             subtitle = subtitle.isEmpty ? message : subtitle + "\n\n" + message
         }
 
         var secondary: ShieldConfiguration.Label?
-        if offersReplyPass {
+        if showsPass {
             let remaining = config.passesRemaining(settings: settings, now: now)
             if remaining > 0 {
                 let text = settings.messagePassesUnlimited

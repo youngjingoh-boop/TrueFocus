@@ -14,17 +14,28 @@ final class MessagesOnWebTests: XCTestCase {
         }
     }
 
+    /// The shield may not get a bundle ID; the app's name still finds Instagram.
+    func testInstagramIsFoundByNameWithoutABundleID() {
+        XCTAssertEqual(Blocklist.messagesOnWeb(bundleID: nil, appName: "Instagram", settings: TFSettings()), "instagram.com")
+        XCTAssertNil(Blocklist.messagesOnWeb(bundleID: nil, appName: "WhatsApp", settings: TFSettings()))
+        XCTAssertNil(Blocklist.messagesOnWeb(bundleID: nil, appName: nil, settings: TFSettings()))
+    }
+
     func testTurningOffMessagesOnlyBringsTheAppPassBack() {
         var settings = TFSettings()
         settings.instagramMessagesOnly = false
         XCTAssertNil(Blocklist.messagesOnWeb(bundleID: "com.burbn.instagram", settings: settings))
     }
 
-    /// Instagram open for work is a Mac and browser rule: the iPhone app still has no pass.
-    func testOpenForWorkOnTheMacDoesNotOpenTheIPhoneApp() {
-        var settings = TFSettings()
-        settings.setOpenForWork("Instagram", true)
-        settings.allowedSites = ["instagram.com"]
-        XCTAssertEqual(Blocklist.messagesOnWeb(bundleID: "com.burbn.instagram", settings: settings), "instagram.com")
+    /// Instagram open for work, or always allowed, on this device leaves Safari fully open, so the
+    /// shield can't promise DMs without Reels: the app keeps its usual pass. Settings don't sync,
+    /// so the Mac's rules never get here.
+    func testInstagramOpenOnThisDeviceKeepsTheUsualShield() {
+        var work = TFSettings()
+        work.setOpenForWork("Instagram", true)
+        XCTAssertNil(Blocklist.messagesOnWeb(bundleID: "com.burbn.instagram", settings: work))
+        var allowed = TFSettings()
+        allowed.allowedSites = ["instagram.com"]
+        XCTAssertNil(Blocklist.messagesOnWeb(bundleID: "com.burbn.instagram", settings: allowed))
     }
 }
