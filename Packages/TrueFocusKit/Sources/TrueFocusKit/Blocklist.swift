@@ -68,7 +68,7 @@ public enum Blocklist {
     public static let feedSites: [FeedSite] = [
         FeedSite(name: "Instagram", hosts: ["instagram.com"],
                  shortFormPaths: ["/reels", "/explore"],
-                 respondPath: "/direct/inbox/", safePaths: ["/direct", "/accounts", "/create"],
+                 respondPath: "/direct/inbox/", safePaths: ["/direct", "/accounts", "/create", "/challenge", "/auth_platform"],
                  workHosts: ["business.instagram.com", "accountscenter.instagram.com", "help.instagram.com",
                              "l.instagram.com"]),
         // youtube.com/upload opens in Studio, so Studio is work too.
@@ -184,6 +184,21 @@ public enum Blocklist {
     public static func macShieldedApps(custom: [String], allowedFeedApps: [String]) -> Set<String> {
         let allowed = Set(allowedFeedApps)
         return Set(custom).union(macFeedApps.keys.filter { !allowed.contains($0) })
+    }
+
+    /// iPhone: the site where a shielded app's messages open instead of a Message pass, or nil
+    /// to keep the pass. iOS can't see inside an app, so a pass into Instagram opens Reels and
+    /// the feed with your DMs. With Instagram messages-only, its shield points to instagram.com
+    /// in Safari, where the extension opens your DMs and walls the rest. If this device has
+    /// Instagram open for work or always allowed, Safari leaves it open, so it keeps its pass.
+    /// The shield may get no bundle ID, so the app's name also finds it.
+    public static func messagesOnWeb(bundleID: String?, appName: String? = nil,
+                                     settings: TFSettings) -> String? {
+        guard settings.instagramMessagesOnly, !settings.isOpenForWork("Instagram"),
+              !isAllowed(host: "instagram.com", allowedSites: settings.allowedSites) else { return nil }
+        let isInstagram = bundleID == "com.burbn.instagram"
+            || (bundleID == nil && appName?.caseInsensitiveCompare("Instagram") == .orderedSame)
+        return isInstagram ? "instagram.com" : nil
     }
 
     /// Feed apps and sites you've opened up for work: bundle IDs and platform names. The drift

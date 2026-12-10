@@ -229,3 +229,16 @@ test('juggled tasks come out in slot order with the current one and waits marked
   assert.deepEqual(core.juggleItems(null, NOW), []);
   assert.deepEqual(core.juggleItems({ mode: 'idle' }, NOW), []);
 });
+
+// The iPhone shield sends you to Instagram in Safari for messages, and a new browser often
+// gets a sign-in check. Finishing it mid-task must not hit the focus wall.
+test('instagram sign-in checks stay open on a task', () => {
+  const e = eff({ instagramMessagesOnly: true });
+  for (const url of [
+    'https://www.instagram.com/challenge/AbC123/',
+    'https://www.instagram.com/auth_platform/codeentry/?apc=x',
+    'https://www.instagram.com/accounts/login/two_factor?next=%2F',
+  ]) {
+    assert.equal(core.classify(url, e, {}, NOW).kind, 'safe', url);
+  }
+});
