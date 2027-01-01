@@ -23,6 +23,7 @@ struct RootView: View {
             }
         }
         .tint(TF.Palette.signal)
+        .connectsUndo()
         .fullScreenCover(isPresented: $controller.isFocusScreenPresented) {
             FocusScreen()
                 .environment(controller)

@@ -16,6 +16,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
             return nil
         }
         let controller = FocusController.shared
+        // A scratch run only shows the app: no blocking, bridge, hotkeys or sync.
+        guard !FocusController.isScratch else { return }
         controller.register(DistractionGuard.shared)
         controller.register(ScrollWatch.shared)
         controller.register(MacNudger.shared)
@@ -36,6 +38,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
 
     func applicationDidBecomeActive(_ notification: Notification) {
         FocusController.shared.appBecameActive()
+        guard !FocusController.isScratch else { return }
         Task { await SyncService.shared.syncNow() }
     }
 
