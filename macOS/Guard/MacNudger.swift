@@ -57,6 +57,7 @@ final class MacNudger: FocusEffect {
             customReminders: settings.customReminders,
             thinkNudgeMinutes: settings.thinkNudgeMinutes,
             focusCheckIn: settings.focusCheckIn,
+            offTaskReminders: settings.offTaskReminders,
             now: Date()
         )
         for nudge in NudgePlanner.plan(context) {

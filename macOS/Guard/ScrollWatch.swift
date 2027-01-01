@@ -23,7 +23,7 @@ final class ScrollWatch: FocusEffect {
     private var feedTimer = FeedTimer()
 
     /// Off a task (paused, resting, stopped, nothing started) feed apps are open, with a
-    /// reminder after the time limit; with "Lock me out instead" the doom-scroll boot-out.
+    /// reminder after the time limit if you asked for reminders off a task; with "Lock me out instead" the doom-scroll boot-out.
     private var remindsInsteadOfBooting: Bool { !snapshot.shouldShield && !settings.lockOutAtLimit }
     private var snapshot = LiveSnapshot.idle
     private var settings = TFSettings.default
@@ -171,6 +171,7 @@ final class ScrollWatch: FocusEffect {
     private func tick() {
         guard let bundleID = watchedApp else { return }
         if remindsInsteadOfBooting {
+            guard settings.offTaskReminders else { return }
             if let minutes = feedTimer.add(3, to: bundleID, limitMinutes: settings.scrollBudgetMinutes) {
                 remindToGetOut(bundleID, minutes: minutes)
             }

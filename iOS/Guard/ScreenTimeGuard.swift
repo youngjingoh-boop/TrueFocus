@@ -86,7 +86,48 @@ final class ScreenTimeGuard: FocusEffect {
         } else {
             config = GuardStore.load()
         }
+        // Done, stopped or on to another task: what was opened for the last one closes.
+        if let task = config.openedForTask, !snapshot.holds(task) {
+            config = GuardStore.update { config in
+                config.openedApps = []
+                config.openedForTask = nil
+            }
+        }
         applyEverything(settings: settings)
+    }
+
+    // MARK: Your own block
+
+    /// Turns the block on (the apps you picked, or every app) or off, task or no task.
+    func setBlock(_ scope: BlockScope?) {
+        config = GuardStore.update { $0.manualBlock = scope }
+        applyEverything(settings: SharedStore.shared.settings)
+    }
+
+    // MARK: Apps opened for a task
+
+    /// Whether there's a block to open an app in: working on a task, with something shielded.
+    func canOpenApps(in snapshot: LiveSnapshot) -> Bool {
+        isAuthorized && snapshot.mode.isWorking && snapshot.taskID != nil
+            && ((config.focusShieldActive && config.hasSelection) || config.manualBlock != nil)
+    }
+
+    func openedApps(in snapshot: LiveSnapshot) -> FamilyActivitySelection {
+        // Tick a whole category and the picker hands back its apps, which is what gets opened.
+        var selection = FamilyActivitySelection(includeEntireCategory: true)
+        selection.applicationTokens = config.liveOpenedApps(snapshot)
+        return selection
+    }
+
+    /// Opens these apps until the task in `snapshot` is done, stopped or switched away from.
+    /// An empty selection closes them again.
+    func openApps(_ selection: FamilyActivitySelection, in snapshot: LiveSnapshot) {
+        guard snapshot.mode.isWorking, let task = snapshot.taskID else { return }
+        config = GuardStore.update { config in
+            config.openedApps = selection.applicationTokens
+            config.openedForTask = selection.applicationTokens.isEmpty ? nil : task
+        }
+        applyEverything(settings: SharedStore.shared.settings)
     }
 
     // MARK: Selection

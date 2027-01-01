@@ -48,6 +48,12 @@ test('the reminder time comes from the app, and lock-out is opt-in', () => {
   assert.equal(core.effective({ settings: { lockOutAtLimit: true } }, null, NOW, null).lockOutAtLimit, true);
 });
 
+test('the app can silence reminders off a task', () => {
+  assert.equal(core.effective({ settings: { offTaskReminders: false } }, null, NOW, null).offTaskReminders, false);
+  assert.equal(core.effective({ settings: { offTaskReminders: true } }, null, NOW, null).offTaskReminders, true);
+  assert.equal(core.effective(null, null, NOW, null).offTaskReminders, true, 'without the app, reminders stay');
+});
+
 test('feed time reminds at the limit, then 5 minutes after "5 more min", and starts over each day', () => {
   let record = null;
   let reminded = null;

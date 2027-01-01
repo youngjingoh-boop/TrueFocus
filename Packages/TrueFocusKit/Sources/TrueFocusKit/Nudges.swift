@@ -66,13 +66,17 @@ public struct NudgeContext: Sendable {
     /// Ask once after 75 minutes of focus, in case the session was forgotten. Off by default:
     /// a long focus segment is usually hyperfocus, and a nudge would break it.
     public var focusCheckIn: Bool
+    /// Off a task (resting, paused, stopped, nothing started): ask you back. Off by default:
+    /// "Wake up" has no business firing at the gym.
+    public var offTaskReminders: Bool
     public var now: Date
 
     public init(mode: FlowMode, modeStartedAt: Date?, plannedRestEnd: Date? = nil,
                 taskTitle: String? = nil, nextTaskTitle: String? = nil, openTaskCount: Int = 0,
                 dayEnded: Bool = false, paused: Bool = false, stopped: Bool = false, tone: NudgeTone = .direct,
                 customReminders: CustomReminders = CustomReminders(),
-                thinkNudgeMinutes: Double = 5, focusCheckIn: Bool = false, now: Date) {
+                thinkNudgeMinutes: Double = 5, focusCheckIn: Bool = false,
+                offTaskReminders: Bool = false, now: Date) {
         self.mode = mode
         self.modeStartedAt = modeStartedAt
         self.plannedRestEnd = plannedRestEnd
@@ -86,6 +90,7 @@ public struct NudgeContext: Sendable {
         self.customReminders = customReminders
         self.thinkNudgeMinutes = thinkNudgeMinutes
         self.focusCheckIn = focusCheckIn
+        self.offTaskReminders = offTaskReminders
         self.now = now
     }
 }
@@ -95,6 +100,7 @@ public struct NudgeContext: Sendable {
 public enum NudgePlanner {
     public static func plan(_ context: NudgeContext) -> [Nudge] {
         guard !context.dayEnded else { return [] }
+        guard context.mode.isWorking || context.offTaskReminders else { return [] }
         let copy = Copy(tone: context.tone, custom: context.customReminders)
         var nudges: [Nudge] = []
 

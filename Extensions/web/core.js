@@ -582,6 +582,8 @@
       remindAfterMinutes: settings && typeof settings.scrollBudgetMinutes === 'number'
         ? Math.min(Math.max(settings.scrollBudgetMinutes, 1), 120) : (p.remindAfterMinutes || 15),
       lockOutAtLimit: settings && typeof settings.lockOutAtLimit === 'boolean' ? settings.lockOutAtLimit : false,
+      // The app's "Reminders off a task". Without the app's word on it, reminders stay on.
+      offTaskReminders: settings && typeof settings.offTaskReminders === 'boolean' ? settings.offTaskReminders : true,
       workPlatforms: workPlatformsFrom(settings && Array.isArray(settings.workPlatforms) ? settings.workPlatforms : p.workPlatforms),
       allowedSites: siteList(settings, p, 'allowedSites'),
       blockedSites: siteList(settings, p, 'blockedSites'),

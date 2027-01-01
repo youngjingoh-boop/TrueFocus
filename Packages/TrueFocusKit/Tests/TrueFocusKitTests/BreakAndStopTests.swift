@@ -15,20 +15,20 @@ final class BreakAndStopTests: XCTestCase {
 
     func testNothingAsksYouBackFromABreak() {
         let nudges = NudgePlanner.plan(NudgeContext(mode: .rest, modeStartedAt: t0, plannedRestEnd: nil,
-                                                    nextTaskTitle: "Pricing page", openTaskCount: 3, now: t0))
+                                                    nextTaskTitle: "Pricing page", openTaskCount: 3, offTaskReminders: true, now: t0))
         XCTAssertTrue(nudges.isEmpty)
         // A micro-rest after Done still has its nudges.
         let rest = NudgePlanner.plan(NudgeContext(mode: .rest, modeStartedAt: t0, plannedRestEnd: t0.addingTimeInterval(60),
-                                                  nextTaskTitle: "Pricing page", openTaskCount: 3, now: t0))
+                                                  nextTaskTitle: "Pricing page", openTaskCount: 3, offTaskReminders: true, now: t0))
         XCTAssertFalse(rest.isEmpty)
     }
 
     func testAfterStopTheFirstNudgeWaitsHalfAnHour() {
         let stopped = NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: t0, nextTaskTitle: "Pricing page",
-                                                     openTaskCount: 3, stopped: true, now: t0))
+                                                     openTaskCount: 3, stopped: true, offTaskReminders: true, now: t0))
         XCTAssertEqual(stopped.first?.fireAt, t0.addingTimeInterval(1800))
         let idle = NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: t0, nextTaskTitle: "Pricing page",
-                                                  openTaskCount: 3, now: t0))
+                                                  openTaskCount: 3, offTaskReminders: true, now: t0))
         XCTAssertEqual(idle.first?.fireAt, t0.addingTimeInterval(180))
     }
 

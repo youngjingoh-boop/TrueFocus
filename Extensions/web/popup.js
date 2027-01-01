@@ -92,7 +92,9 @@
     $('rule').classList.toggle('on', !!eff.onTask);
     $('ruleText').textContent = eff.onTask
       ? 'On a task: feeds and Reels closed, messages open'
-      : 'Off a task: all open · ' + (eff.lockOutAtLimit ? 'boot-out after ' : 'reminder after ') + eff.remindAfterMinutes + ' min';
+      : eff.lockOutAtLimit || eff.offTaskReminders
+        ? 'Off a task: all open · ' + (eff.lockOutAtLimit ? 'boot-out after ' : 'reminder after ') + eff.remindAfterMinutes + ' min'
+        : 'Off a task: all open, no reminders';
     // "For work" switches go through the app when it's running, so they never lock.
     Core.WORK_PLATFORMS.forEach(function (name) {
       setSwitch('work' + name, eff.workPlatforms.indexOf(name) !== -1, false);

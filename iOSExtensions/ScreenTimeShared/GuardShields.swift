@@ -18,6 +18,7 @@ let guardLog = Logger(subsystem: "com.youngjingoh.truefocus", category: "guard")
 enum GuardShields {
     static var focusStore: ManagedSettingsStore { ManagedSettingsStore(named: .focus) }
     static var budgetStore: ManagedSettingsStore { ManagedSettingsStore(named: .scrollBudget) }
+    static var manualStore: ManagedSettingsStore { ManagedSettingsStore(named: .manual) }
 
     private struct Shields {
         var applications: Set<ApplicationToken>?
@@ -28,11 +29,13 @@ enum GuardShields {
         var categoryFingerprint = ""
     }
 
-    /// Brings both shield stores in line with the config.
-    static func reapply(_ config: GuardConfig, now: Date = Date()) {
-        let pass = config.livePassTokens(now: now)
+    /// Brings every shield store in line with the config. iOS shields an app if any store does,
+    /// so an app let through (a Message pass, or opened for the task) is let through by all.
+    static func reapply(_ config: GuardConfig, snapshot: LiveSnapshot = SharedStore.shared.snapshot, now: Date = Date()) {
+        let pass = config.livePassTokens(now: now).union(config.liveOpenedApps(snapshot))
         write(config.focusShieldActive ? focusShields(config, pass: pass) : Shields(), to: focusStore, named: "focus")
         write(config.budgetShieldActive ? budgetShields(config, pass: pass) : Shields(), to: budgetStore, named: "budget")
+        write(manualShields(config, pass: pass), to: manualStore, named: "manual")
     }
 
     private static func write(_ shields: Shields, to store: ManagedSettingsStore, named name: String) {
@@ -82,6 +85,23 @@ enum GuardShields {
         }
         shields.webDomains = config.webDomains.tfNilIfEmpty
         return shields
+    }
+
+    /// The block you turned on yourself: the apps you picked, or every app on the phone.
+    private static func manualShields(_ config: GuardConfig, pass: Set<ApplicationToken>) -> Shields {
+        switch config.manualBlock {
+        case nil:
+            return Shields()
+        case .picked:
+            return focusShields(config, pass: pass)
+        case .everything:
+            var shields = focusShields(config, pass: pass)
+            // Reply apps are shielded one by one, so their shield can offer a Message pass.
+            let except = config.replyApps.union(pass).union(config.allowedApps)
+            shields.applicationCategories = .all(except: except)
+            shields.categoryFingerprint = "every-app|" + fingerprint(except)
+            return shields
+        }
     }
 
     /// After the scroll budget is spent: the apps only. Safari stays usable for
@@ -282,7 +302,8 @@ enum GuardReactions {
         let store = SharedStore.shared
         let settings = store.settings
         let config = GuardStore.load()
-        guard !settings.lockOutAtLimit, !config.focusShieldActive, !config.budgetShieldActive else { return }
+        guard settings.offTaskReminders, !settings.lockOutAtLimit, config.manualBlock == nil,
+              !config.focusShieldActive, !config.budgetShieldActive else { return }
         let last = store.defaults.object(forKey: lastReminderKey) as? Date
         guard GuardTiming.reminderDue(lastAt: last, budget: settings.scrollBudgetMinutes, now: now) else {
             guardLog.info("feed reminder skipped: too soon after the last one")
@@ -309,6 +330,11 @@ enum GuardReactions {
         }
         GuardShields.reapply(config)
         SharedStore.shared.appendBoot(BootEvent(at: now, source: "ios-budget", site: nil, reason: "budget"))
+    }
+
+    /// Turns off the block you turned on yourself.
+    static func endManualBlock() {
+        GuardShields.reapply(GuardStore.update { $0.manualBlock = nil })
     }
 
     /// You chose to end a lockout early. It counts as one more boot-out today, then the shield

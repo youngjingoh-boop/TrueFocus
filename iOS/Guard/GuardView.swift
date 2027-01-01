@@ -13,6 +13,8 @@ struct GuardView: View {
     @State private var pickingAllowed = false
     @State private var allowedDraft = FamilyActivitySelection()
     @State private var confirmUnlock = false
+    @State private var pickingOpened = false
+    @State private var openedDraft = FamilyActivitySelection()
     @State private var scrollDraft = FamilyActivitySelection()
     @State private var replyDraft = FamilyActivitySelection()
     @State private var confirmFilterOff = false
@@ -30,6 +32,7 @@ struct GuardView: View {
                     accessCard
                         .padding(.top, TF.Space.l)
                 }
+                blockSection
                 shieldedSection
                 budgetSection
                 adultSection
@@ -75,7 +78,7 @@ struct GuardView: View {
             Text("Cut the feed.")
                 .font(.tfDisplay)
                 .foregroundStyle(TF.Palette.ink)
-            Text("Distractions are shielded while you work, budgeted while you don't.")
+            Text("Blocked while you work. Off a task, it's up to you.")
                 .font(.body)
                 .foregroundStyle(TF.Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -85,13 +88,14 @@ struct GuardView: View {
     // MARK: Status
 
     private enum Status {
-        case off, up, budget(Date?), down
+        case off, up, budget(Date?), blocked(BlockScope), down
     }
 
     private var status: Status {
         guard shield.isAuthorized else { return .off }
         if shield.config.focusShieldActive { return .up }
         if shield.config.budgetShieldActive { return .budget(shield.config.budgetShieldUntil) }
+        if let scope = shield.config.manualBlock { return .blocked(scope) }
         return .down
     }
 
@@ -122,7 +126,9 @@ struct GuardView: View {
                 StatTile(value: "\(snapshot.bootsToday)", label: "Boot-outs")
                 StatTile(value: settings.messagePassesUnlimited ? "∞" : "\(shield.passesRemaining(settings: settings))",
                          label: "Messages")
-                StatTile(value: "\(settings.scrollBudgetMinutes)m", label: settings.lockOutAtLimit ? "Limit" : "Reminder")
+                if settings.lockOutAtLimit || settings.offTaskReminders {
+                    StatTile(value: "\(settings.scrollBudgetMinutes)m", label: settings.lockOutAtLimit ? "Limit" : "Reminder")
+                }
             }
         }
         .padding(TF.Space.xl)
@@ -133,6 +139,7 @@ struct GuardView: View {
     private var statusDot: some View {
         switch status {
         case .up: ModeDot(mode: .focus)
+        case .blocked: Circle().fill(TF.Palette.signal).frame(width: 8, height: 8)
         case .budget: Circle().fill(TF.Palette.alarm).frame(width: 8, height: 8)
         case .down: Circle().fill(TF.Palette.rest).frame(width: 8, height: 8)
         case .off: Circle().strokeBorder(TF.Palette.ink3, lineWidth: 1.5).frame(width: 8, height: 8)
@@ -141,7 +148,7 @@ struct GuardView: View {
 
     private var statusTint: Color {
         switch status {
-        case .up: return TF.Palette.signal
+        case .up, .blocked: return TF.Palette.signal
         case .budget: return TF.Palette.alarm
         case .down: return TF.Palette.rest
         case .off: return TF.Palette.ink2
@@ -151,6 +158,7 @@ struct GuardView: View {
     private var statusEyebrow: String {
         switch status {
         case .up: return "Shields up"
+        case .blocked: return "Blocked by you"
         case .budget: return "Locked out"
         case .down: return "Shields down"
         case .off: return "Guard off"
@@ -160,8 +168,9 @@ struct GuardView: View {
     private var statusHeadline: String {
         switch status {
         case .up: return "Feeds are out of reach."
+        case .blocked(let scope): return scope == .everything ? "Every app is blocked." : "Your apps are blocked."
         case .budget: return "Scroll budget spent."
-        case .down: return shield.config.hasSelection ? "On a budget." : "Nothing to guard yet."
+        case .down: return shield.config.hasSelection ? "Your apps are open." : "Nothing to guard yet."
         case .off: return "Give TruFocus the keys."
         }
     }
@@ -178,12 +187,17 @@ struct GuardView: View {
                 return "Back at \(until.formatted(date: .omitted, time: .shortened)). Use the time."
             }
             return "Back shortly. Use the time."
+        case .blocked:
+            return "Until you turn it off below. A task doesn't change it."
         case .down:
             if shield.config.hasSelection {
                 if focus.settings.lockOutAtLimit {
                     return "Open until you start a task. \(focus.settings.scrollBudgetMinutes) minutes in your feed apps, then a \(focus.settings.scrollCooldownMinutes)-minute lockout."
                 }
-                return "Open until you start a task, with a reminder after \(focus.settings.scrollBudgetMinutes) minutes in your feed apps."
+                if focus.settings.offTaskReminders {
+                    return "Open until you start a task, with a reminder after \(focus.settings.scrollBudgetMinutes) minutes in your feed apps."
+                }
+                return "Open until you start a task, or until you block them yourself."
             }
             return "Pick the apps that eat your day. They'll be shielded while you work."
         case .off:
@@ -214,6 +228,64 @@ struct GuardView: View {
     }
 
     // MARK: Sections
+
+    /// The switch in your hands: block off a task too, or open one app during a task.
+    private var blockSection: some View {
+        let config = shield.config
+        return GuardSection(title: "Block",
+                            footnote: "On a task the block is on by itself. This switch is for the rest of the day, on this iPhone only.") {
+            GuardToggleRow(title: "Block apps now",
+                           caption: "Stays on until you turn it off, task or no task.",
+                           isOn: Binding(get: { shield.config.manualBlock != nil },
+                                         set: { on in
+                                             TFHaptics.tap()
+                                             withAnimation(TF.Motion.snappy) {
+                                                 shield.setBlock(on ? (shield.config.hasSelection ? .picked : .everything) : nil)
+                                             }
+                                         }))
+                .disabled(!shield.isAuthorized)
+            if config.manualBlock != nil {
+                VStack(alignment: .leading, spacing: TF.Space.m) {
+                    Picker("What to block", selection: Binding(get: { shield.config.manualBlock ?? .picked },
+                                                               set: { shield.setBlock($0) })) {
+                        Text("Apps I picked").tag(BlockScope.picked)
+                        Text("Every app").tag(BlockScope.everything)
+                    }
+                    .pickerStyle(.segmented)
+                    Text(blockNote(config))
+                        .font(.footnote)
+                        .foregroundStyle(TF.Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.bottom, TF.Space.l)
+            }
+            if shield.canOpenApps(in: focus.snapshot) {
+                Hairline()
+                SelectionRow(
+                    title: "Open for this task",
+                    caption: "Researching in an app you block? Pick it here, one app at a time. It stays open until you finish, stop or switch tasks.",
+                    selection: shield.openedApps(in: focus.snapshot),
+                    enabled: true
+                ) {
+                    openedDraft = shield.openedApps(in: focus.snapshot)
+                    pickingOpened = true
+                }
+                .familyActivityPicker(headerText: "Pick the apps you need for this task, one by one.",
+                                      isPresented: $pickingOpened, selection: $openedDraft)
+                .onChange(of: pickingOpened) { _, isOpen in
+                    if !isOpen { shield.openApps(openedDraft, in: focus.snapshot) }
+                }
+            }
+            Hairline()
+        }
+    }
+
+    private func blockNote(_ config: GuardConfig) -> String {
+        if config.manualBlock == .everything {
+            return "Everything iOS lets TruFocus block, except your Always allowed apps. Add the ones you can't be without there first."
+        }
+        return config.hasSelection ? "Your scroll and reply apps, below." : "You haven't picked any apps yet. Choose them below."
+    }
 
     private var shieldedSection: some View {
         GuardSection(title: "What gets shielded",
@@ -255,10 +327,10 @@ struct GuardView: View {
     }
 
     /// One rule, the same on iPhone, Mac and in the browser: closed on a task (with a Message
-    /// button), open off a task with a reminder.
+    /// button), open off a task.
     private var budgetSection: some View {
         GuardSection(title: "The rule",
-                     footnote: "The same on your iPhone, Mac and browser. Pause, rest or stop and everything opens. iPhone can't see inside other apps, so off a task it counts time in them.") {
+                     footnote: "The same on your iPhone, Mac and browser. Pause, rest or stop and everything opens, unless you turned on Block apps now. iPhone can't see inside other apps, so off a task it can only count time in them.") {
             GuardToggleRow(title: "Close feeds on a task",
                            caption: focus.settings.instagramMessagesOnly
                                ? "Your scroll and reply apps are blocked while a task runs. Each has a Message button, except Instagram: its DMs open in Safari, without Reels."
@@ -278,13 +350,19 @@ struct GuardView: View {
                              value: focus.binding(\.respondPassesPerDay), range: 0...20, unit: "passes")
             }
             Hairline()
-            GuardStepper(title: "Off a task, remind me after",
-                         caption: "Minutes in your feed apps before a nudge to get out.",
-                         value: focus.binding(\.scrollBudgetMinutes), range: 1...120)
+            GuardToggleRow(title: "Reminders off a task",
+                           caption: "Off: silence while no task is running. On: nudges to get back to work, and a reminder when you've been in your feed apps a while.",
+                           isOn: focus.binding(\.offTaskReminders))
             Hairline()
-            GuardToggleRow(title: "Lock me out instead",
-                           caption: "At the limit the apps lock for a while, instead of a reminder.",
+            GuardToggleRow(title: "Lock me out off a task",
+                           caption: "After a set time in your feed apps, they lock for a while.",
                            isOn: focus.binding(\.lockOutAtLimit))
+            if focus.settings.offTaskReminders || focus.settings.lockOutAtLimit {
+                Hairline()
+                GuardStepper(title: focus.settings.lockOutAtLimit ? "Lock me out after" : "Remind me after",
+                             caption: "Minutes in your feed apps, off a task.",
+                             value: focus.binding(\.scrollBudgetMinutes), range: 1...120)
+            }
             if focus.settings.lockOutAtLimit {
                 Hairline()
                 GuardStepper(title: "Lock for",

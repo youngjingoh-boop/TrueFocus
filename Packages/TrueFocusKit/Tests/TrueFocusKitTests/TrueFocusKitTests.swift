@@ -104,7 +104,7 @@ final class NudgePlannerTests: XCTestCase {
         let end = now.addingTimeInterval(45)
         let nudges = NudgePlanner.plan(NudgeContext(mode: .rest, modeStartedAt: now, plannedRestEnd: end,
                                                     nextTaskTitle: "Send investor update", openTaskCount: 3,
-                                                    tone: .savage, now: now))
+                                                    tone: .savage, offTaskReminders: true, now: now))
         XCTAssertEqual(nudges.first?.fireAt, end.addingTimeInterval(RestPolicy.grace))
         XCTAssertEqual(nudges.map(\.level), [1, 2, 3, 3, 3])
         XCTAssertTrue(nudges.last!.title.contains("Wake the fuck up"))
@@ -114,18 +114,18 @@ final class NudgePlannerTests: XCTestCase {
     func testPastNudgesAreDropped() {
         let start = now.addingTimeInterval(-10 * 60)
         let nudges = NudgePlanner.plan(NudgeContext(mode: .rest, modeStartedAt: start,
-                                                    plannedRestEnd: start.addingTimeInterval(45), now: now))
+                                                    plannedRestEnd: start.addingTimeInterval(45), offTaskReminders: true, now: now))
         XCTAssertEqual(nudges.map(\.id), ["rest.3", "rest.4"])
     }
 
     func testIdleNudgesNeedOpenTasks() {
-        XCTAssertTrue(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: now, openTaskCount: 0, now: now)).isEmpty)
-        XCTAssertEqual(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: now, openTaskCount: 2, now: now)).count, 4)
+        XCTAssertTrue(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: now, openTaskCount: 0, offTaskReminders: true, now: now)).isEmpty)
+        XCTAssertEqual(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: now, openTaskCount: 2, offTaskReminders: true, now: now)).count, 4)
     }
 
     func testNoNudgesAfterShutdown() {
         XCTAssertTrue(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: now, openTaskCount: 5,
-                                                     dayEnded: true, now: now)).isEmpty)
+                                                     dayEnded: true, offTaskReminders: true, now: now)).isEmpty)
     }
 
     func testLongFocusIsLeftAloneUnlessCheckInIsOn() {

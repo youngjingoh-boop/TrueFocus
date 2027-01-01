@@ -108,11 +108,16 @@ struct FlowSettingsView<Extra: View>: View {
         SettingsSection("Feeds: one rule everywhere",
                         footnote: "On a task, Instagram, TikTok, Facebook, LinkedIn, YouTube and X close on your iPhone, Mac and browser, Reels and Shorts too. Messages stay open: DMs on the web, a Message button on iPhone. Pause, rest or stop and everything opens, Reels included.") {
             ToggleRow(title: "Close feeds on a task", isOn: controller.binding(\.shieldDuringFocus))
-            StepperRow(title: "Off a task, remind me after", value: controller.binding(\.scrollBudgetMinutes),
-                       range: 1...120, unit: "min")
-            ToggleRow(title: "Lock me out instead",
-                      subtitle: "At the limit you're booted out for a while, instead of a reminder.",
+            ToggleRow(title: "Reminders off a task",
+                      subtitle: "Off: silence while no task is running. On: nudges to get back to work, and a reminder after a while in a feed.",
+                      isOn: controller.binding(\.offTaskReminders))
+            ToggleRow(title: "Lock me out off a task",
+                      subtitle: "After a set time in a feed you're booted out for a while.",
                       isOn: controller.binding(\.lockOutAtLimit))
+            if controller.settings.offTaskReminders || controller.settings.lockOutAtLimit {
+                StepperRow(title: controller.settings.lockOutAtLimit ? "Lock me out after" : "Remind me after",
+                           value: controller.binding(\.scrollBudgetMinutes), range: 1...120, unit: "min")
+            }
             if controller.settings.lockOutAtLimit {
                 HStack(spacing: 8) {
                     preset("Gentle", .gentle)

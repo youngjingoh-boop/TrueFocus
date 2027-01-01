@@ -41,6 +41,11 @@ struct FocusScreen: View {
 
                 Spacer(minLength: 20)
 
+                #if os(iOS)
+                OpenAppButton()
+                    .padding(.bottom, 12)
+                #endif
+
                 actionRow(snapshot)
                     .padding(.horizontal, TF.Space.page)
 

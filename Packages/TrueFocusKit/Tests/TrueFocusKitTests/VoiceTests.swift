@@ -130,7 +130,7 @@ final class CustomReminderTests: XCTestCase {
                                                     plannedRestEnd: now.addingTimeInterval(45),
                                                     nextTaskTitle: "Deck", tone: .savage,
                                                     customReminders: CustomReminders(restOver: "Back to {task}."),
-                                                    now: now))
+                                                    offTaskReminders: true, now: now))
         XCTAssertEqual(Set(nudges.map(\.title)), ["Back to Deck."])
         XCTAssertFalse(nudges.contains { $0.title.contains("fuck") })
     }
