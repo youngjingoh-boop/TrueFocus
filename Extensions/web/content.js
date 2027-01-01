@@ -163,7 +163,15 @@
     lastHref = location.href;
     hideToast();
     evaluateRoute();
+    // A tab opened before a task started still holds the old state: ask again (the background
+    // answers from its cache when that is fresh), and storage.onChanged re-checks this page.
+    send({ type: 'state' });
   }
+
+  // Coming back to a tab: the task may have started or ended while it sat in the background.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') send({ type: 'state' });
+  });
 
   // SPA navigations: content scripts can't patch the page's own history, so watch for the
   // effects instead — popstate, the Navigation API where present, and a cheap poll.

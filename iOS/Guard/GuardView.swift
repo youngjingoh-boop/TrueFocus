@@ -260,7 +260,9 @@ struct GuardView: View {
         GuardSection(title: "The rule",
                      footnote: "The same on your iPhone, Mac and browser. Pause, rest or stop and everything opens. iPhone can't see inside other apps, so off a task it counts time in them.") {
             GuardToggleRow(title: "Close feeds on a task",
-                           caption: "Your scroll and reply apps are blocked while a task runs. Each one you picked has a Message button.",
+                           caption: focus.settings.instagramMessagesOnly
+                               ? "Your scroll and reply apps are blocked while a task runs. Each has a Message button, except Instagram: its DMs open in Safari, without Reels."
+                               : "Your scroll and reply apps are blocked while a task runs. Each one you picked has a Message button.",
                            isOn: focus.binding(\.shieldDuringFocus))
             Hairline()
             GuardToggleRow(title: "Message as often as you need",

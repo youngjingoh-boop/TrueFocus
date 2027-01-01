@@ -177,7 +177,9 @@
     // (see isShortFormVisit), and search lives under /explore but stays open.
     { name: 'Instagram', hosts: ['instagram.com'], shortFormPaths: ['/reels', '/explore'],
       shortFormOpen: ['/explore/search'],
-      respondPath: '/direct/inbox/', safePaths: ['/direct', '/accounts', '/create'], allShortForm: false,
+      respondPath: '/direct/inbox/',
+      // Sign-in checks (/challenge, /auth_platform) stay open so a new browser can sign in.
+      safePaths: ['/direct', '/accounts', '/create', '/challenge', '/auth_platform'], allShortForm: false,
       workHosts: ['business.instagram.com', 'accountscenter.instagram.com', 'help.instagram.com', 'l.instagram.com'] },
     // youtube.com/upload opens in Studio, so Studio is work too.
     { name: 'YouTube', hosts: ['youtube.com', 'youtu.be'], shortFormPaths: ['/shorts'],
