@@ -22,17 +22,20 @@ struct MacRootView: View {
 
             if controller.isFocusScreenPresented {
                 FocusScreen()
+                    .coversRows()
                     .transition(.opacity.combined(with: .scale(scale: 1.015)))
                     .zIndex(2)
             }
 
             if ui.showQuickAdd && !controller.isFocusScreenPresented {
                 QuickAddOverlay()
+                    .coversRows()
                     .transition(.opacity.combined(with: .move(edge: .top)))
                     .zIndex(3)
             }
         }
         .overlay(alignment: .top) { ZoomBadge() }
+        .connectsUndo()
         // Text with no font of its own still follows the zoom.
         .font(.tf(.body))
         .animation(TF.Motion.soft, value: controller.isFocusScreenPresented)

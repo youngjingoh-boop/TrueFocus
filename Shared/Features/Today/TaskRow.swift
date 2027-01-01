@@ -12,6 +12,8 @@ struct TaskRow: View {
     var insertion: Binding<PlanInsertion?> = .constant(nil)
     /// Opens the task's memo.
     var onMemo: (FocusTask) -> Void = { _ in }
+    /// Mac: picking this row with others (⌘-click, ⇧-click) to act on them together.
+    var selection: PlanRowSelection?
 
     @State private var draft = ""
     @State private var isHovering = false
@@ -53,6 +55,9 @@ struct TaskRow: View {
                 TFHaptics.success()
                 withAnimation(TF.Motion.snappy) { controller.toggleDone(task) }
             }
+            #if os(macOS)
+            .coversRows()
+            #endif
             .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -71,7 +76,7 @@ struct TaskRow: View {
                     }
                     .onSubmit(endLine)
                     .onChange(of: editing) { _, isEditing in
-                        if !isEditing { commit() }
+                        if isEditing { selection?.clear() } else { commit() }
                     }
                     #if os(macOS)
                     // In a reorderable list a text field waits out a rename delay before it
@@ -79,6 +84,8 @@ struct TaskRow: View {
                     .simultaneousGesture(TapGesture().onEnded {
                         if !task.isDone { editing = true }
                     })
+                    // ⌘- and ⇧-click pick the row instead.
+                    .allowsHitTesting(PickKeys.shared.held == nil)
                     #endif
 
                 if !task.breadcrumb.isEmpty, !task.isDone {
@@ -107,16 +114,26 @@ struct TaskRow: View {
             Spacer(minLength: 4)
 
             actions(expanded: false)
+                #if os(macOS)
+                .coversRows()
+                #endif
                 .opacity(isHovering ? 0 : 1)
         }
         .padding(.vertical, TaskRowMetrics.padding(dense: dense) + (liveTint != nil ? 5 : 0))
         .contentShape(Rectangle())
         .background { highlight }
+        .background { selectedWash }
         #if os(macOS)
+        .onRowClick(
+            pick: { selection?.click($0) },
+            // Pressing a picked row may be the start of dragging the group, so it stays picked.
+            plain: { if selection?.isSelected == false { selection?.clear() } }
+        )
         .overlay(alignment: .topTrailing) {
             // Over the row rather than in it, so hovering never re-wraps a long title.
             if isHovering {
                 actions(expanded: true)
+                    .coversRows()
                     .padding(.top, TaskRowMetrics.padding(dense: dense) + (liveTint != nil ? 5 : 0))
                     .padding(.leading, 6)
                     .background(TF.Palette.paper.opacity(liveTint != nil ? 0.75 : 0.92), in: .rect(cornerRadius: 8))
@@ -141,6 +158,19 @@ struct TaskRow: View {
                         .padding(.vertical, 6)
                         .padding(.leading, 3)
                 }
+                .padding(.horizontal, -12)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// A picked row: a quiet wash of Signal, the same shape as the live row's.
+    @ViewBuilder
+    private var selectedWash: some View {
+        if selection?.isSelected == true {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(TF.Palette.signal.opacity(0.16))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(TF.Palette.signal.opacity(0.45), lineWidth: 1))
                 .padding(.horizontal, -12)
                 .accessibilityHidden(true)
         }
@@ -315,8 +345,34 @@ struct TaskRow: View {
 
     // MARK: Menu
 
+    /// Right-click on one of several picked rows acts on all of them.
+    @ViewBuilder
+    private func selectionMenu(_ selection: PlanRowSelection) -> some View {
+        Menu("Move \(selection.count) Tasks To", systemImage: "calendar") {
+            ForEach(PlanBucket.allCases, id: \.self) { target in
+                Button(target.label) { withAnimation(TF.Motion.snappy) { selection.move(target) } }
+            }
+        }
+        Button("Mark \(selection.count) Tasks Done", systemImage: "checkmark.circle") {
+            withAnimation(TF.Motion.snappy) { selection.markDone() }
+        }
+        Divider()
+        Button("Delete \(selection.count) Tasks", systemImage: "trash", role: .destructive) {
+            withAnimation(TF.Motion.snappy) { selection.delete() }
+        }
+    }
+
     @ViewBuilder
     private var menu: some View {
+        if let selection, selection.isSelected, selection.count > 1 {
+            selectionMenu(selection)
+        } else {
+            taskMenu
+        }
+    }
+
+    @ViewBuilder
+    private var taskMenu: some View {
         if !task.isDone {
             Button("Focus on This", systemImage: "bolt.fill") { controller.start(task) }
             Button(memoPreview == nil ? "Add Memo" : "Open Memo", systemImage: "note.text") { onMemo(task) }
@@ -565,4 +621,16 @@ private struct RowMenu<MenuItems: View>: ViewModifier {
             content
         }
     }
+}
+
+/// A plan row's part in a multi-row selection, handed down by the plan.
+struct PlanRowSelection {
+    var isSelected: Bool
+    /// How many rows are picked.
+    var count: Int
+    var click: (PlanSelection.Extend) -> Void
+    var clear: () -> Void
+    var move: (PlanBucket) -> Void
+    var markDone: () -> Void
+    var delete: () -> Void
 }

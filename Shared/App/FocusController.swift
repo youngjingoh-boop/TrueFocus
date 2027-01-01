@@ -16,7 +16,17 @@ import WidgetKit
 @MainActor
 @Observable
 final class FocusController {
-    static let shared = FocusController()
+    static let shared = FocusController(inMemory: isScratch)
+
+    /// Debug builds launched with `-TFScratchStore`: an empty plan in memory that never syncs
+    /// or shares its state, for trying the app beside the real one without touching its data.
+    static let isScratch: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-TFScratchStore")
+        #else
+        return false
+        #endif
+    }()
 
     let container: ModelContainer
     var context: ModelContext { container.mainContext }
@@ -236,7 +246,7 @@ final class FocusController {
         let task = FocusTask(title: title.trimmingCharacters(in: .whitespacesAndNewlines), order: order)
         task.plannedFor = plannedFor
         context.insert(task)
-        commit()
+        commit(undo: "New Task")
         return task
     }
 
@@ -251,14 +261,14 @@ final class FocusController {
             context.insert(task)
             order += 1
         }
-        commit()
+        commit(undo: "New Tasks")
     }
 
     func rename(_ task: FocusTask, to title: String) {
         guard task.isLive, task.title != title else { return }
         task.title = title
         if let current, current.taskID == task.id { current.taskTitle = title }
-        commit()
+        commit(undo: "Rename")
     }
 
     func delete(_ task: FocusTask) {
@@ -270,7 +280,7 @@ final class FocusController {
         }
         if pinnedNextID == task.id { pinnedNextID = nil }
         context.delete(task)
-        commit()
+        commit(undo: "Delete")
     }
 
     func bucket(of task: FocusTask) -> PlanBucket {
@@ -293,7 +303,7 @@ final class FocusController {
             task.order = Double(index + 1)
             if entry.bucket != bucket(of: task), task.id != nowID { place(task, in: entry.bucket) }
         }
-        commit()
+        commit(undo: "Move")
     }
 
     /// Moves a task to another day, at the end of that bucket.
@@ -301,7 +311,48 @@ final class FocusController {
         guard task.isLive, !task.isDone, self.bucket(of: task) != bucket else { return }
         place(task, in: bucket)
         task.order = (openTasks.last?.order ?? 0) + 1
-        commit()
+        commit(undo: "Move")
+    }
+
+    /// Moves several tasks to another day together, keeping their order, at the end of that
+    /// bucket. The task you're on stays on today. One undo puts them all back.
+    func move(_ tasks: [FocusTask], to bucket: PlanBucket) {
+        let nowID = nowTask?.id
+        var order = (openTasks.last?.order ?? 0) + 1
+        for task in tasks where task.isLive && !task.isDone && task.id != nowID && self.bucket(of: task) != bucket {
+            place(task, in: bucket)
+            task.order = order
+            order += 1
+        }
+        commit(undo: tasks.count == 1 ? "Move" : "Move \(tasks.count) Tasks")
+    }
+
+    /// Crosses several tasks off at once. The task you're on is completed (its rest follows).
+    func markDone(_ tasks: [FocusTask]) {
+        let now = Date()
+        let nowID = nowTask?.id
+        for task in tasks where task.isLive && !task.isDone && task.id != nowID {
+            task.isDone = true
+            task.doneAt = now
+            task.inPlay = false
+            task.inPlayAt = nil
+            task.waitingSince = nil
+            if pinnedNextID == task.id { pinnedNextID = nil }
+        }
+        if let nowTask, tasks.contains(where: { $0.id == nowTask.id }) { complete() }
+        commit(undo: tasks.count == 1 ? "Done" : "Done \(tasks.count) Tasks")
+    }
+
+    /// Deletes several tasks at once; ⌘Z brings them all back.
+    func delete(_ tasks: [FocusTask]) {
+        for task in tasks where task.isLive {
+            if let current, current.mode.isWorking, current.taskID == task.id {
+                close(current, at: Date(), outcome: .ended)
+            }
+            if pinnedNextID == task.id { pinnedNextID = nil }
+            context.delete(task)
+        }
+        commit(undo: tasks.count == 1 ? "Delete" : "Delete \(tasks.count) Tasks")
     }
 
     /// Off today, a task leaves the juggle and is no longer what comes next.
@@ -317,7 +368,7 @@ final class FocusController {
     func setPriority(_ priority: TaskPriority, for task: FocusTask) {
         guard task.isLive, task.taskPriority != priority else { return }
         task.taskPriority = priority
-        commit()
+        commit(undo: "Priority")
     }
 
     /// Turns dividers typed as tasks ("----- TOMORROW -----") into real days, once: the dividers
@@ -372,7 +423,7 @@ final class FocusController {
         task.waitingSince = nil
         task.plannedFor = nil
         pinnedNextID = task.id
-        commit()
+        commit(undo: "Do Next")
     }
 
     /// The circle on a task row. Crossing off the current task completes it (and starts a rest).
@@ -383,7 +434,7 @@ final class FocusController {
             task.doneAt = nil
             task.plannedFor = nil
             task.order = (openTasks.last?.order ?? 0) + 1
-            commit()
+            commit(undo: "Done")
         } else if task.id == nowTask?.id {
             complete()
         } else {
@@ -391,7 +442,7 @@ final class FocusController {
             task.doneAt = Date()
             task.inPlay = false
             task.waitingSince = nil
-            commit()
+            commit(undo: "Done")
         }
     }
 
@@ -407,7 +458,7 @@ final class FocusController {
         task.inPlayAt = inPlay ? Date() : nil
         if inPlay { task.plannedFor = nil }
         if inPlay { trimInPlay(keeping: task) } else { task.waitingSince = nil }
-        commit()
+        commit(undo: "Juggle")
     }
 
     // MARK: Juggling
@@ -435,7 +486,7 @@ final class FocusController {
             task.inPlayAt = Date()
             trimInPlay(keeping: task)
         }
-        commit()
+        commit(undo: "Waiting")
     }
 
     /// The current task is waiting on someone: mark it, keep it in the juggle, and move to
@@ -540,7 +591,7 @@ final class FocusController {
                                                  adaptive: settings.adaptiveRest)
             open(.rest, task: upcoming, at: now, planned: planned)
         }
-        commit()
+        commit(undo: "Done")
     }
 
     /// Focus became stuck: think it through without leaving the task (shields stay up).
@@ -678,6 +729,8 @@ final class FocusController {
 
     /// Pull in anything other processes queued while we weren't looking.
     func drainSharedQueues() {
+        // A scratch run leaves the real app's queues alone.
+        guard !Self.isScratch else { return }
         // Settings the Safari extension changed (opening a platform for work).
         let stored = sharedStore.settings
         if stored != settings {
@@ -760,14 +813,119 @@ final class FocusController {
 
     // MARK: Persistence
 
-    private func commit() {
+    /// Saves and re-reads. `undo` names a change you made (Edit ▸ Undo "Done"), so ⌘Z puts the
+    /// tasks back as they were; changes the app makes by itself, or that arrive from your other
+    /// devices, aren't undoable.
+    private func commit(undo actionName: String? = nil) {
+        let changes = actionName.map { _ in RecordChanges.diff(before: taskBaseline, after: currentTaskStates()) }
         do {
             try context.save()
         } catch {
             print("TrueFocus: save failed: \(error)")
         }
         refresh()
+        if let actionName, let changes, !changes.isEmpty, !isUndoing {
+            registerUndo(before: changes.mapValues(\.before), after: changes.mapValues(\.after), name: actionName)
+        }
     }
+
+    // MARK: Undo
+
+    /// The window's undo manager (the Mac's Edit menu and ⌘Z, the iPhone's shake to undo).
+    @ObservationIgnored weak var undoManager: UndoManager?
+    /// The plan's tasks as the last refresh read them: what a change is undone back to.
+    @ObservationIgnored private var taskBaseline: [UUID: TaskState] = [:]
+    /// Set while an undo or redo puts tasks back, so putting them back isn't itself recorded.
+    @ObservationIgnored private var isUndoing = false
+
+    /// What undo restores of a task. Everything the plan shows; not its focus segments.
+    struct TaskState: Equatable {
+        var title: String
+        var isDone: Bool
+        var doneAt: Date?
+        var createdAt: Date
+        var order: Double
+        var focusSeconds: Double
+        var breadcrumb: String
+        var inPlay: Bool
+        var inPlayAt: Date?
+        var waitingSince: Date?
+        var priority: Int
+        var plannedFor: Date?
+
+        init(_ task: FocusTask) {
+            title = task.title
+            isDone = task.isDone
+            doneAt = task.doneAt
+            createdAt = task.createdAt
+            order = task.order
+            focusSeconds = task.focusSeconds
+            breadcrumb = task.breadcrumb
+            inPlay = task.inPlay
+            inPlayAt = task.inPlayAt
+            waitingSince = task.waitingSince
+            priority = task.priority
+            plannedFor = task.plannedFor
+        }
+
+        func apply(to task: FocusTask) {
+            task.title = title
+            task.isDone = isDone
+            task.doneAt = doneAt
+            task.createdAt = createdAt
+            task.order = order
+            task.focusSeconds = focusSeconds
+            task.breadcrumb = breadcrumb
+            task.inPlay = inPlay
+            task.inPlayAt = inPlayAt
+            task.waitingSince = waitingSince
+            task.priority = priority
+            task.plannedFor = plannedFor
+        }
+    }
+
+    /// The tasks on the plan and crossed off today: the ones a change can touch.
+    private func currentTaskStates() -> [UUID: TaskState] {
+        var states: [UUID: TaskState] = [:]
+        for task in openTasks + doneToday where task.isLive { states[task.id] = TaskState(task) }
+        return states
+    }
+
+    private func registerUndo(before: [UUID: TaskState?], after: [UUID: TaskState?], name: String) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { controller in
+            MainActor.assumeIsolated { controller.restore(before, redo: after, name: name) }
+        }
+        undoManager.setActionName(name)
+    }
+
+    /// Puts tasks back (`nil`: the task didn't exist), then offers the way back as redo.
+    private func restore(_ states: [UUID: TaskState?], redo: [UUID: TaskState?], name: String) {
+        isUndoing = true
+        defer { isUndoing = false }
+        for (id, state) in states {
+            let existing = fetchTask(id: id).flatMap { $0.isLive ? $0 : nil }
+            if let state {
+                let task = existing ?? {
+                    let task = FocusTask(title: state.title, order: state.order)
+                    task.id = id
+                    context.insert(task)
+                    return task
+                }()
+                state.apply(to: task)
+            } else if let existing {
+                if let current, current.mode.isWorking, current.taskID == id {
+                    close(current, at: Date(), outcome: .ended)
+                }
+                if pinnedNextID == id { pinnedNextID = nil }
+                context.delete(existing)
+            }
+        }
+        commit()
+        registerUndo(before: redo, after: states, name: name)
+    }
+
+    // MARK: Reading
 
     private func currentMemoPreviews() -> [UUID: String] {
         let descriptor = FetchDescriptor<Note>(predicate: #Predicate { $0.taskID != nil })
@@ -853,6 +1011,7 @@ final class FocusController {
 
         if repaired { try? context.save() }
         publish()
+        taskBaseline = currentTaskStates()
     }
 
     private func observeRemoteChanges() {
@@ -939,8 +1098,9 @@ final class FocusController {
         let previous = snapshot
         let next = makeSnapshot(now: now)
         snapshot = next
-        sharedStore.snapshot = next
         scheduleRestTimer()
+        guard !Self.isScratch else { return }
+        sharedStore.snapshot = next
 
         let changed = !next.isSameState(as: previous)
         guard changed || force else { return }

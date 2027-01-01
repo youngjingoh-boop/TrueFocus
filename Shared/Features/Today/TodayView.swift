@@ -16,6 +16,8 @@ struct TodayView: View {
     @State private var openMemo: Note?
     /// iPhone: the task whose More actions are showing (swipe › More).
     @State private var actionsFor: FocusTask?
+    /// Mac: tasks picked with ⌘-click and ⇧-click, to move, finish or delete together.
+    @State private var selection = PlanSelection()
 
     var body: some View {
         List {
@@ -58,7 +60,10 @@ struct TodayView: View {
                         .tfListRow()
                 }
                 .onMove { source, destination in
-                    controller.movePlanRows(fromOffsets: source, toOffset: destination)
+                    // Dragging a picked task carries the others picked with it.
+                    let rows = controller.planRows
+                    let carried = PlanLayout.dragSource(rows, dragged: source, selected: selection.ids)
+                    controller.movePlanRows(fromOffsets: carried, toOffset: destination)
                 }
             } header: {
                 sectionHeader("Today", trailing: planCount)
@@ -96,7 +101,16 @@ struct TodayView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) { attackBar }
+        #else
+        .safeAreaInset(edge: .bottom) {
+            if !selection.isEmpty { selectionBar }
+        }
+        .onExitCommand { selection.clear() }
         #endif
+        // Picked tasks that leave the plan (done, deleted, synced away) drop out of the selection.
+        .onChange(of: controller.planRows) { _, rows in
+            selection.keep(only: Set(Self.taskIDs(rows)))
+        }
         .sheet(isPresented: $showBrainDump) {
             BrainDumpView()
                 .environment(controller)
@@ -170,7 +184,8 @@ struct TodayView: View {
         switch row {
         case .task(let id):
             if let task = controller.task(id: id) {
-                TaskRow(task: task, dense: isDense, insertion: $insertion, onMemo: showMemo)
+                TaskRow(task: task, dense: isDense, insertion: $insertion, onMemo: showMemo,
+                        selection: rowSelection(for: task))
                     #if os(iOS)
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button {
@@ -202,9 +217,11 @@ struct TodayView: View {
                     }
                     #endif
             }
+        // Headings and new-task lines don't move (`PlanLayout.move` skips them), but they can't be
+        // `moveDisabled`: the list then refuses drops beside them, so nothing could be dragged
+        // into an empty Tomorrow or Later.
         case .heading(let bucket):
             bucketHeading(bucket)
-                .moveDisabled(true)
         case .newTask(let bucket):
             NewTaskRow(bucket: bucket,
                        isFocused: Binding(get: { newTaskFocus == bucket },
@@ -212,9 +229,94 @@ struct TodayView: View {
                                               if focused { newTaskFocus = bucket } else if newTaskFocus == bucket { newTaskFocus = nil }
                                           }),
                        dense: isDense)
-                .moveDisabled(true)
         }
     }
+
+    // MARK: Picking several tasks
+
+    private static func taskIDs(_ rows: [PlanLayout.Row]) -> [UUID] {
+        rows.compactMap { row in
+            if case .task(let id) = row { return id }
+            return nil
+        }
+    }
+
+    /// The picked tasks, in plan order.
+    private var selectedTasks: [FocusTask] {
+        selection.ordered(in: Self.taskIDs(controller.planRows)).compactMap(controller.task(id:))
+    }
+
+    private func rowSelection(for task: FocusTask) -> PlanRowSelection? {
+        #if os(macOS)
+        PlanRowSelection(
+            isSelected: selection.contains(task.id),
+            count: selection.count,
+            click: { extend in
+                selection.click(task.id, extend: extend, order: Self.taskIDs(controller.planRows))
+            },
+            clear: { if !selection.isEmpty { selection.clear() } },
+            move: moveSelected,
+            markDone: { controller.markDone(selectedTasks); selection.clear() },
+            delete: { controller.delete(selectedTasks); selection.clear() }
+        )
+        #else
+        nil
+        #endif
+    }
+
+    private func moveSelected(to bucket: PlanBucket) {
+        controller.move(selectedTasks, to: bucket)
+        selection.clear()
+    }
+
+    #if os(macOS)
+    /// Shown while tasks are picked: send them to a day, finish or delete them in one go.
+    private var selectionBar: some View {
+        HStack(spacing: 6) {
+            Text("\(selection.count) selected")
+                .font(.tf(.subheadline).weight(.semibold))
+                .foregroundStyle(TF.Palette.ink)
+                .padding(.trailing, 6)
+            ForEach(PlanBucket.allCases, id: \.self) { bucket in
+                Button {
+                    withAnimation(TF.Motion.snappy) { moveSelected(to: bucket) }
+                } label: {
+                    Label(bucket.label, systemImage: bucket == .today ? "sun.max" : bucket == .tomorrow ? "sunrise" : "tray")
+                }
+                .help("Move to \(bucket.label)")
+            }
+            Divider().frame(height: 18)
+            Button {
+                withAnimation(TF.Motion.snappy) { controller.markDone(selectedTasks); selection.clear() }
+            } label: {
+                Label("Done", systemImage: "checkmark.circle")
+            }
+            Button(role: .destructive) {
+                withAnimation(TF.Motion.snappy) { controller.delete(selectedTasks); selection.clear() }
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            Divider().frame(height: 18)
+            Button {
+                selection.clear()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .help("Clear selection (Esc)")
+            .accessibilityLabel("Clear selection")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .capsule)
+        .coversRows()
+        .overlay(Capsule().strokeBorder(TF.Palette.hairline))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .padding(.bottom, 16)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+    #endif
 
     /// Where a later day starts on the plan. Dragging a task under it moves the task to that day.
     private func bucketHeading(_ bucket: PlanBucket) -> some View {
