@@ -151,7 +151,7 @@
         // still boots you out, otherwise a reminder comes after the time limit.
         if (eff.lockOutAtLimit) { feedTimerOn = false; return startGuard(); }
         stopGuard();
-        feedTimerOn = !!eff.guardEnabled;
+        feedTimerOn = !!eff.guardEnabled && eff.offTaskReminders;
         return;
       default: return stopGuard();
     }

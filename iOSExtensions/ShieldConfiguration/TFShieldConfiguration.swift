@@ -15,7 +15,9 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         case focus
         /// The scroll budget is spent.
         case budget
-        /// Shielded but not in either state (e.g. a stale store); still say something useful.
+        /// You turned the block on yourself.
+        case manual
+        /// Shielded but not in any state (e.g. a stale store); still say something useful.
         case generic
     }
 
@@ -47,7 +49,8 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         shieldLog.info("category shield for \(application.localizedDisplayName ?? "?", privacy: .public) in \(category.localizedDisplayName ?? "?", privacy: .public)")
         // Reply apps are never shielded through a category, so no pass here.
         return make(appName: application.localizedDisplayName, offersReplyPass: false,
-                    webMessages: webMessages(for: application), config: GuardStore.load())
+                    webMessages: webMessages(for: application), offersWayOut: isWayOut(application),
+                    config: GuardStore.load())
     }
 
     override func configuration(shielding webDomain: WebDomain) -> ShieldConfiguration {
@@ -67,15 +70,23 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
                                 settings: SharedStore.shared.settings)
     }
 
+    /// TruFocus itself, or an app iOS won't name: blocking every app must never lock you out of
+    /// the switch that turns it off.
+    private func isWayOut(_ application: Application) -> Bool {
+        guard let id = application.bundleIdentifier else { return true }
+        return id == "com.youngjingoh.truefocus"
+    }
+
     private func kind(snapshot: LiveSnapshot, config: GuardConfig) -> Kind {
         if config.focusShieldActive && snapshot.shouldShield { return .focus }
         if config.budgetShieldActive { return .budget }
+        if config.manualBlock != nil { return .manual }
         if config.focusShieldActive { return .focus }
         return .generic
     }
 
     private func make(appName: String?, offersReplyPass: Bool, webMessages: String? = nil,
-                      config: GuardConfig) -> ShieldConfiguration {
+                      offersWayOut: Bool = false, config: GuardConfig) -> ShieldConfiguration {
         let store = SharedStore.shared
         let snapshot = store.snapshot
         let settings = store.settings
@@ -99,6 +110,9 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
             let subtitle = budgetSubtitle(appName: appName, until: config.budgetShieldUntil, now: now,
                                           task: snapshot.headline)
             line = copy.budgetSpent(subtitle: subtitle, task: snapshot.headline)
+        case .manual:
+            line = Copy.Line(title: "You blocked this.",
+                             body: "\(appName ?? "This app") stays closed until you turn the block off in TruFocus ▸ Guard.")
         case .generic:
             line = copy.shield(during: snapshot.mode, task: snapshot.headline, minutesIn: nil)
         }
@@ -106,6 +120,11 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
         var subtitle = line.body
         if let webSite {
             let message = "Messages: open \(webSite) in Safari. It goes straight to your DMs, without Reels or the feed."
+            subtitle = subtitle.isEmpty ? message : subtitle + "\n\n" + message
+        }
+
+        if shieldKind == .focus || shieldKind == .manual, snapshot.mode.isWorking {
+            let message = "Need it for this task? Open TruFocus and tap Open an app."
             subtitle = subtitle.isEmpty ? message : subtitle + "\n\n" + message
         }
 
@@ -120,13 +139,17 @@ final class TFShieldConfiguration: ShieldConfigurationDataSource {
             }
         }
 
+        if secondary == nil, offersWayOut, config.manualBlock == .everything {
+            secondary = ShieldConfiguration.Label(text: "Turn off the block", color: Self.onGlass)
+        }
+
         return ShieldConfiguration(
             backgroundBlurStyle: .systemUltraThinMaterialDark,
             backgroundColor: Self.canvas,
             icon: Self.icon,
             title: ShieldConfiguration.Label(text: title, color: Self.ink),
             subtitle: ShieldConfiguration.Label(text: subtitle, color: Self.ink2),
-            primaryButtonLabel: ShieldConfiguration.Label(text: "Back to work", color: Self.onEmber),
+            primaryButtonLabel: ShieldConfiguration.Label(text: shieldKind == .manual ? "Close" : "Back to work", color: Self.onEmber),
             primaryButtonBackgroundColor: Self.ember,
             secondaryButtonLabel: secondary
         )

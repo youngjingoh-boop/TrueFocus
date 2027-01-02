@@ -25,6 +25,7 @@ final class NudgeScheduler: NSObject, FocusEffect, UNUserNotificationCenterDeleg
     private var lastCustom: CustomReminders?
     private var lastThinkMinutes: Double?
     private var lastFocusCheckIn: Bool?
+    private var lastOffTaskReminders: Bool?
     /// When the current idle stretch began (idle has no segment to carry a start time).
     private var idleSince = Date()
 
@@ -57,11 +58,13 @@ final class NudgeScheduler: NSObject, FocusEffect, UNUserNotificationCenterDeleg
         }
         let settingsChanged = settings.tone != lastTone || settings.customReminders != lastCustom
             || settings.thinkNudgeMinutes != lastThinkMinutes || settings.focusCheckIn != lastFocusCheckIn
+            || settings.offTaskReminders != lastOffTaskReminders
         guard previous == nil || !snapshot.isSameState(as: previous) || settingsChanged else { return }
         lastTone = settings.tone
         lastCustom = settings.customReminders
         lastThinkMinutes = settings.thinkNudgeMinutes
         lastFocusCheckIn = settings.focusCheckIn
+        lastOffTaskReminders = settings.offTaskReminders
         replan(snapshot: snapshot, settings: settings)
     }
 
@@ -90,6 +93,7 @@ final class NudgeScheduler: NSObject, FocusEffect, UNUserNotificationCenterDeleg
                 customReminders: settings.customReminders,
                 thinkNudgeMinutes: settings.thinkNudgeMinutes,
                 focusCheckIn: settings.focusCheckIn,
+                offTaskReminders: settings.offTaskReminders,
                 now: Date()
             )
             nudges = NudgePlanner.plan(context)

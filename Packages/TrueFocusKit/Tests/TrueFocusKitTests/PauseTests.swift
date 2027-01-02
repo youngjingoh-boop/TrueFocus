@@ -32,12 +32,12 @@ final class PauseTests: XCTestCase {
 
     func testAPauseGetsRoomThenAGentleCallBack() {
         let nudges = NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: t0, nextTaskTitle: "Pricing page",
-                                                    openTaskCount: 3, paused: true, tone: .calm, now: t0))
+                                                    openTaskCount: 3, paused: true, tone: .calm, offTaskReminders: true, now: t0))
         XCTAssertEqual(nudges.map(\.id), ["paused.0", "paused.1", "paused.2"])
         XCTAssertEqual(nudges.first?.fireAt, t0.addingTimeInterval(600), "no nudge in the first ten minutes")
         XCTAssertTrue(nudges.first?.body.contains("Pricing page") ?? false)
         XCTAssertTrue(NudgePlanner.plan(NudgeContext(mode: .idle, modeStartedAt: t0, openTaskCount: 3, dayEnded: true,
-                                                     paused: true, now: t0)).isEmpty)
+                                                     paused: true, offTaskReminders: true, now: t0)).isEmpty)
     }
 
     func testPausedSinceCopy() {

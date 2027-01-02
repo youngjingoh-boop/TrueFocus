@@ -162,6 +162,17 @@ public struct LiveSnapshot: Codable, Equatable, Sendable {
     /// Distractions should be shielded right now on this device.
     public var shouldShield: Bool { mode.isWorking || systemFocusOn }
 
+    /// Working on this very task right now.
+    public func isWorking(on task: UUID?) -> Bool {
+        mode.isWorking && task != nil && taskID == task
+    }
+
+    /// Working on this task, or paused or on a break from it. False once it's done, stopped or
+    /// switched away from: what was opened for it closes.
+    public func holds(_ task: UUID) -> Bool {
+        isWorking(on: task) || ((isPaused || isOnBreak) && nextTaskID == task)
+    }
+
     /// Same visible state, ignoring timestamps and live-decaying numbers.
     /// Platforms use this to skip redundant work (rescheduling, widget reloads).
     public func isSameState(as other: LiveSnapshot?) -> Bool {

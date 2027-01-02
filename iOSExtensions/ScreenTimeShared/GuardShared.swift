@@ -13,6 +13,8 @@ extension ManagedSettingsStore.Name {
     static let focus = Self("tf.focus")
     /// Up after the daily scroll budget is spent, for the cooldown.
     static let scrollBudget = Self("tf.scrollBudget")
+    /// Up while you've turned the block on yourself, task or no task.
+    static let manual = Self("tf.manual")
     /// The adult-content web filter.
     static let adultFilter = Self("tf.adultFilter")
 }
@@ -42,6 +44,14 @@ extension DeviceActivityEvent.Name {
     static let replyPassWarning = Self("tf.replyPassWarning")
 }
 
+/// What "Block apps now" covers.
+enum BlockScope: String, Codable, CaseIterable {
+    /// The scroll and reply apps you picked.
+    case picked
+    /// Every app, except the ones you always allow.
+    case everything
+}
+
 /// What the guard shields and its live state, persisted in the App Group.
 struct GuardConfig: Codable {
     /// Feeds you lose time in: Instagram, YouTube, TikTok, X…
@@ -62,6 +72,11 @@ struct GuardConfig: Codable {
     var passesDay: Date?
     /// Mirrors of what the stores are doing, so extensions can re-apply consistently.
     var focusShieldActive = false
+    /// The block you turned on yourself. Nil: off. Stays until you turn it off.
+    var manualBlock: BlockScope?
+    /// Apps opened for one task (research), and the task they're open for.
+    var openedApps: Set<ApplicationToken> = []
+    var openedForTask: UUID?
     var budgetShieldActive = false
     var budgetShieldUntil: Date?
     /// When the current boot-out began, to tell whether it crossed midnight.
@@ -82,6 +97,9 @@ struct GuardConfig: Codable {
         passesUsed = (try? c.decodeIfPresent(Int.self, forKey: .passesUsed)) ?? 0
         passesDay = try? c.decodeIfPresent(Date.self, forKey: .passesDay)
         focusShieldActive = (try? c.decodeIfPresent(Bool.self, forKey: .focusShieldActive)) ?? false
+        manualBlock = try? c.decodeIfPresent(BlockScope.self, forKey: .manualBlock)
+        openedApps = (try? c.decodeIfPresent(Set<ApplicationToken>.self, forKey: .openedApps)) ?? []
+        openedForTask = try? c.decodeIfPresent(UUID.self, forKey: .openedForTask)
         budgetShieldActive = (try? c.decodeIfPresent(Bool.self, forKey: .budgetShieldActive)) ?? false
         budgetShieldUntil = try? c.decodeIfPresent(Date.self, forKey: .budgetShieldUntil)
         budgetShieldSince = try? c.decodeIfPresent(Date.self, forKey: .budgetShieldSince)
@@ -124,6 +142,11 @@ struct GuardConfig: Codable {
     /// even if the end of the pass was never reported.
     func livePassTokens(now: Date = Date()) -> Set<ApplicationToken> {
         GuardTiming.passWindowOver(startedAt: passStartedAt, pass: passMinutes ?? 1, now: now) ? [] : passTokens
+    }
+
+    /// Apps opened for the task you're working on right now. None off that task.
+    func liveOpenedApps(_ snapshot: LiveSnapshot) -> Set<ApplicationToken> {
+        snapshot.isWorking(on: openedForTask) ? openedApps : []
     }
 
     /// Whether this app's shield offers a Message pass: reply apps always; during a task,

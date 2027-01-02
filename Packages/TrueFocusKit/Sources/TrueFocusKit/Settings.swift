@@ -16,6 +16,9 @@ public struct TFSettings: Codable, Equatable, Sendable {
     public var thinkNudgeMinutes: Double = 5
     /// Check in once after 75 minutes of focus. Off by default so hyperfocus runs uninterrupted.
     public var focusCheckIn: Bool = false
+    /// Reminders while no task is running: rest's over, still paused, start the next one, and
+    /// "15 minutes in your feed apps". Off by default, on every device: off a task is your time.
+    public var offTaskReminders: Bool = false
     /// How many tasks you can juggle at once, the current one included.
     public var juggleLimit: Int = 4
     /// Superseded by `juggleLimit` (its old default of 3 left no room to juggle three
@@ -36,7 +39,7 @@ public struct TFSettings: Codable, Equatable, Sendable {
     /// Shield distracting apps and sites while focus/think is running.
     public var shieldDuringFocus: Bool = true
     /// Off a task: minutes in a feed (an app on iPhone or Mac, a site in the browser) before
-    /// a reminder to get out. With `lockOutAtLimit` it's a boot-out instead.
+    /// a reminder to get out (with `offTaskReminders`). With `lockOutAtLimit` it's a boot-out.
     public var scrollBudgetMinutes: Int = 15
     /// Off a task, lock the feeds at the limit (the old boot-out) instead of reminding.
     public var lockOutAtLimit: Bool = false
@@ -109,6 +112,7 @@ public struct TFSettings: Codable, Equatable, Sendable {
         autoContinue = try c.decodeIfPresent(Bool.self, forKey: .autoContinue) ?? d.autoContinue
         thinkNudgeMinutes = try c.decodeIfPresent(Double.self, forKey: .thinkNudgeMinutes) ?? d.thinkNudgeMinutes
         focusCheckIn = try c.decodeIfPresent(Bool.self, forKey: .focusCheckIn) ?? d.focusCheckIn
+        offTaskReminders = try c.decodeIfPresent(Bool.self, forKey: .offTaskReminders) ?? d.offTaskReminders
         maxInPlay = try c.decodeIfPresent(Int.self, forKey: .maxInPlay) ?? d.maxInPlay
         juggleLimit = try c.decodeIfPresent(Int.self, forKey: .juggleLimit) ?? d.juggleLimit
         soundEffects = try c.decodeIfPresent(Bool.self, forKey: .soundEffects) ?? d.soundEffects
